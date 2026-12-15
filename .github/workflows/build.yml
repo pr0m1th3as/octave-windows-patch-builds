@@ -40,7 +40,7 @@ jobs:
       action: ${{ steps.parse.outputs.action }}
       slot: ${{ steps.parse.outputs.slot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - id: parse
@@ -48,7 +48,7 @@ jobs:
           python3 tools/parse-request.py "$GITHUB_EVENT_PATH"
           .github/allowed-users.txt request
       - if: steps.parse.outputs.action != 'ignore'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: request
           path: request/
@@ -64,10 +64,10 @@ jobs:
     outputs:
       comment-id: ${{ steps.comment.outputs.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: request
           path: request
@@ -105,10 +105,10 @@ jobs:
     outputs:
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: request
           path: request
@@ -127,7 +127,7 @@ jobs:
           -e JOBS="$(( $(nproc) + 1 ))" "$IMAGE"
           bash tools/build-patch.sh request out
       - id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: octave-windows-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
           path: |
@@ -135,7 +135,7 @@ jobs:
             out/octave-*.tar.lz
           retention-days: 90
           compression-level: 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: result
           path: out/result.json
@@ -151,15 +151,15 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: request
           path: request
       - if: needs.build.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: result
           path: result
