@@ -36,7 +36,7 @@ if [ "$kind" = branch ]; then
   built_on="branch \`$value\` at mirror commit \`$(git -C "$src" rev-parse --short=12 HEAD)\`"
   summary=$(git -C "$src" log -1 --format=%s)
 else
-  hg clone --quiet --noupdate https://hg.octave.org/octave "$src"
+  hg clone --quiet --noupdate https://hg.savannah.gnu.org/hgweb/octave "$src"
   hg -R "$src" update --quiet -r "$value"
   built_on="Mercurial revision \`$(hg -R "$src" id -i)\`"
   summary=$(hg -R "$src" log -r . --template '{desc|firstline}')
