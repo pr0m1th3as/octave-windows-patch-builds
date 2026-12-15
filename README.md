@@ -1,2 +1,67 @@
 # octave-windows-patch-builds
-Test builds of GNU Octave patches under review, for Windows. Not releases: official Octave is at octave.org.
+
+Test builds of GNU Octave patches under review, for Windows.  **These are
+not releases.**  Official GNU Octave is at <https://octave.org>.
+
+Most Octave developers and reviewers work on Linux, so a patch that touches
+Windows-specific code is hard to try before it is merged.  This repository
+builds GNU Octave for Windows with one or more patches applied and hands the
+result back, so that anyone reviewing the patch can try it on Windows.
+
+## Requesting a build
+
+1. Open a new issue with the **Build request** form.
+2. Attach the patch files to the issue, in the order to apply them.  Only
+   `.patch` and `.cset` files are accepted, as made by `hg export`, and
+   only as attachments: links to files elsewhere are refused.
+3. Choose what to build on: the tip of `default` (the default), `stable`
+   or `bytecode-interpreter`, taken from the git mirror of Octave on GitHub,
+   or a Mercurial revision, given by its changeset id.
+
+The build starts when the issue is opened, and a comment on the issue links
+to the result when it is done, naming what it was built on.  To build again,
+comment `/rebuild` on the issue: a branch is then taken at its new tip, a
+Mercurial revision stays the same.
+
+Builds run only for developers listed in
+[`.github/allowed-users.txt`](.github/allowed-users.txt).  To be added, open
+an issue asking for access, or ask on the Octave forum.
+
+## Running your own copy
+
+Any developer can fork this repository and run the same service in their
+own account, for their own patches, without asking anyone.  The steps are
+in [`FORKING.md`](FORKING.md).
+
+## What you get
+
+A 7z archive of GNU Octave for 64-bit Windows, built the same way as the
+official installers, with [mxe-octave](https://hg.octave.org/mxe-octave).
+Unpack it anywhere and run `octave.vbs` or `octave-launch.exe`.  It does not
+replace an installed Octave.
+
+The archive is attached to the workflow run as an artifact, kept for 90
+days.  Downloading it needs a GitHub account.
+
+The builds are not tested here: they show that the patches build on
+Windows, and give reviewers something to try.
+
+## Source code
+
+Each build comment names the Octave revision and the patches it was built
+from.  The source code of the libraries bundled in the archive is published
+with the mxe-octave revision used, in this repository's releases.
+
+## How it works
+
+The workflows run on GitHub-hosted runners.  They start from a container
+image that holds mxe-octave with every dependency of Octave already built
+for Windows, apply the patches to Octave's sources, build Octave natively
+to make its source tarball, and then cross-build it for Windows.  The image
+is built from [`image/Containerfile`](image/Containerfile).
+
+## License
+
+The scripts and workflows in this repository are free software, released
+under the GNU General Public License, version 3 or later.  See
+[`LICENSE`](LICENSE).
