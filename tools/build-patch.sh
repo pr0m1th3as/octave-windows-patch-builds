@@ -6,8 +6,9 @@
 # Usage: tools/build-patch.sh REQUEST_DIR OUT_DIR
 #
 # REQUEST_DIR holds request.json and patches/, as written by
-# tools/parse-request.py.  OUT_DIR receives the 7z and result.json, which
-# names what was built.  JOBS sets the number of parallel jobs.
+# tools/parse-request.py.  OUT_DIR receives the 7z, the source tarball of
+# the patched Octave it was built from, and result.json, which names what
+# was built.  JOBS sets the number of parallel jobs.
 
 set -euo pipefail
 
@@ -78,6 +79,7 @@ fi
 if [ "$target" = stable-octave ]; then
   ./configure --with-ccache --enable-octave=stable --enable-devel-tools
 fi
+cp "$work/native/$tarball" "$out/"
 mv "$work/native/$tarball" pkg/
 touch "src/$target.mk"
 make JOBS="$jobs" "$target"
@@ -99,9 +101,9 @@ EOF
 (cd dist && p7zip -k "$name")
 mv "dist/$name.7z" "$out/"
 
-python3 - "$out/result.json" "$name.7z" "$built_on" "$summary" "$version" <<'EOF'
+python3 - "$out/result.json" "$name.7z" "$tarball" "$built_on" "$summary" "$version" <<'EOF'
 import json, sys
-path, archive, built_on, summary, version = sys.argv[1:]
-json.dump({"archive": archive, "built_on": built_on, "summary": summary,
-           "version": version}, open(path, "w"), indent=2)
+path, archive, source, built_on, summary, version = sys.argv[1:]
+json.dump({"archive": archive, "source": source, "built_on": built_on,
+           "summary": summary, "version": version}, open(path, "w"), indent=2)
 EOF

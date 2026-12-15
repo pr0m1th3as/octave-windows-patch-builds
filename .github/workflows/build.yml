@@ -21,6 +21,8 @@ permissions: {}
 env:
   # A fork may set the repository variable IMAGE to use its own image.
   IMAGE: ${{ vars.IMAGE || 'ghcr.io/pr0m1th3as/octave-windows-patch-builds/mxe:5ef936208d57' }}
+  # Where the sources of the libraries in that image are published.
+  SOURCES_URL: ${{ vars.SOURCES_URL || 'https://github.com/pr0m1th3as/octave-windows-patch-builds/releases/tag/sources-mxe-5ef936208d57' }}
 
 jobs:
   request:
@@ -88,7 +90,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: octave-windows-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
-          path: out/*.7z
+          path: |
+            out/*.7z
+            out/octave-*.tar.lz
           retention-days: 90
           compression-level: 0
       - uses: actions/upload-artifact@v4
@@ -128,6 +132,6 @@ jobs:
           ISSUE: ${{ github.event.issue.number }}
         run: |
           python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
-            "$ARTIFACT_URL" > comment.md
+            "$ARTIFACT_URL" "$SOURCES_URL" > comment.md
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
             --body-file comment.md

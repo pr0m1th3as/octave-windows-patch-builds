@@ -2,7 +2,7 @@
 #
 # Write the comment that reports a build request's outcome.
 #
-# Usage: report.py OUTCOME RUN_URL REQUEST_DIR RESULT_DIR ARTIFACT_URL > comment.md
+# Usage: report.py OUTCOME RUN_URL REQUEST_DIR RESULT_DIR ARTIFACT_URL SOURCES_URL > comment.md
 #
 # OUTCOME is "refuse", or the result of the build job: "success",
 # "failure" or "cancelled".  REQUEST_DIR and RESULT_DIR are the downloaded
@@ -30,7 +30,8 @@ def patch_list(request):
 
 
 def main():
-    outcome, run_url, request_dir, result_dir, artifact_url = sys.argv[1:6]
+    outcome, run_url, request_dir, result_dir, artifact_url, sources_url = \
+        sys.argv[1:7]
     request = load(os.path.join(request_dir, "request.json"))
     result = load(os.path.join(result_dir, "result.json"))
 
@@ -48,6 +49,9 @@ def main():
               "(a GitHub account is needed; kept for 90 days).  Unpack it "
               "anywhere and run `octave.vbs`.  This is a test build, not "
               "a release, and it has not been tested here.\n")
+        print(f"Source: `{result['source']}`, the patched Octave this was "
+              "built from, is in the same download; the sources of the "
+              f"bundled libraries are in [this release]({sources_url}).\n")
         print(f"[Build log]({run_url})")
     elif outcome == "cancelled":
         print("**Build cancelled.**  A newer request took its place in the "

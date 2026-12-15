@@ -48,9 +48,13 @@ Windows, and give reviewers something to try.
 
 ## Source code
 
-Each build comment names the Octave revision and the patches it was built
-from.  The source code of the libraries bundled in the archive is published
-with the mxe-octave revision used, in this repository's releases.
+Each build's download holds, next to its 7z archive, the source tarball of
+the patched Octave it was built from, and its comment names the base and
+the patches.  The source code of the libraries bundled in the archive is
+published once per container image, as the release
+`sources-mxe-<revision>` of the mxe-octave revision the image was built
+from.  It stays published as long as the image does, and for 90 days after,
+until the last build made from that image has expired.
 
 ## How it works
 
