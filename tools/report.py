@@ -53,8 +53,9 @@ def main():
         return
 
     if outcome == "success" and result:
-        print(f"**Built** on {result['built_on']} "
-              f"(*{result['summary']}*), Octave {result['version']}.\n")
+        summary = f" (*{result['summary']}*)" if result["summary"] else ""
+        print(f"**Built** on {result['built_on']}{summary}, "
+              f"Octave {result['version']}.\n")
         print(patch_list(request))
         if result.get("fuzz"):
             names = ", ".join(f"`{n}`" for n in result["fuzz"])

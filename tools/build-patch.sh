@@ -36,10 +36,23 @@ if [ "$kind" = branch ]; then
   built_on="branch \`$value\` at mirror commit \`$(git -C "$src" rev-parse --short=12 HEAD)\`"
   summary=$(git -C "$src" log -1 --format=%s)
 else
-  hg clone --quiet --noupdate https://hg.savannah.gnu.org/hgweb/octave/ "$src"
-  hg -R "$src" update --quiet -r "$value"
-  built_on="Mercurial revision \`$(hg -R "$src" id -i)\`"
-  summary=$(hg -R "$src" log -r . --template '{desc|firstline}')
+  # The files of that one revision, not a clone: a clone over HTTPS stops
+  # at the old file names with a doubled slash in Octave's history, which
+  # current Mercurial refuses.  A repository with that revision as its only
+  # commit lets hg import apply the patches as usual.
+  wget --quiet --tries=3 -O "$work/octave.tar.gz" \
+    "https://hg.savannah.gnu.org/hgweb/octave/archive/$value.tar.gz"
+  mkdir "$src"
+  tar -xzf "$work/octave.tar.gz" -C "$src" --strip-components=1
+  node=$(sed -n 's/^node: //p' "$src/.hg_archival.txt")
+  rm -f "$src/.hg_archival.txt"
+  hg init "$src"
+  (cd "$src" && find . -path ./.hg -prune -o -type f -print0 \
+     | xargs -0 hg add --quiet)
+  hg -R "$src" commit --quiet -u octave-windows-patch-builds \
+    -m "Octave at Mercurial revision $node"
+  built_on="Mercurial revision \`${node:0:12}\`"
+  summary=
 fi
 
 ## 2. The patches, in order.  They are applied with the same tolerance as
@@ -68,6 +81,12 @@ while read -r patch name; do
 done < "$work/order"
 
 ## 3. A native build, to make the source tarball mxe-octave builds from.
+## On a Mercurial base, name Octave's revision rather than the local
+## repository's in the version information.
+if [ "$kind" = hg ]; then
+  rm -rf "$src/.hg"
+  echo "${node:0:12}+" > "$src/HG-ID"
+fi
 (cd "$src" && ./bootstrap)
 mkdir "$work/native"
 (cd "$work/native" && "$src/configure" --quiet && make -j "$jobs" all \
