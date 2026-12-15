@@ -1,0 +1,72 @@
+# Build environment for Windows test builds of GNU Octave patches.
+#
+# The image holds mxe-octave at /opt/mxe-octave with every dependency of
+# Octave and of the Windows 7z distribution already cross-built, and the
+# Debian packages needed for a native build of Octave, which makes the
+# source tarball that mxe-octave builds from.  Octave itself is not built
+# here: each patch build does that.
+#
+# Build it with tools/build-image.sh, which supplies the two named build
+# contexts used below:
+#   mxe  the tracked files of mxe-octave at the pinned revision
+#   pkg  the source tarballs mxe-octave downloads, mounted during the build
+#        so that nothing is downloaded again; they are not kept in the image
+
+FROM docker.io/library/debian:trixie
+
+ARG MXE_REVISION
+ARG JOBS=12
+ARG PARALLEL=6
+
+LABEL org.opencontainers.image.source="https://github.com/pr0m1th3as/octave-windows-patch-builds"
+LABEL org.opencontainers.image.description="mxe-octave build environment for Windows test builds of GNU Octave patches"
+LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
+LABEL org.octave.mxe-octave.revision="${MXE_REVISION}"
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Build requirements of mxe-octave (its index.html, Debian section), the
+# tools its distribution targets use, and Debian's build dependencies of
+# its own octave package for the native build.
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' \
+      /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      autoconf automake bash bison bzip2 ca-certificates ccache cmake flex \
+      gettext git g++ gperf intltool libffi-dev libltdl-dev libssl-dev \
+      libtool libxml-parser-perl lzip make mercurial openssl patch perl \
+      pkg-config python3 scons sed texinfo unzip wget xz-utils yasm \
+      7zip zip default-jdk-headless \
+ && apt-get build-dep -y octave \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=mxe . /opt/mxe-octave
+
+WORKDIR /opt/mxe-octave
+
+RUN ./bootstrap \
+ && ./configure --with-ccache --enable-octave=default --enable-devel-tools
+
+# Every dependency of default-octave and of the 7z distribution, but not
+# default-octave itself.  Two orderings that mxe-octave leaves to make have
+# to be imposed by hand when building with -j:
+#   - the prerequisites first, serially: the top-level "all" target can
+#     otherwise build a package twice at once;
+#   - the build tools, the cross compiler among them, before any package:
+#     a package's rule lists them beside its own build, so with -j a package
+#     can start before the compiler it needs exists.
+# TAR_OPTIONS: the MSYS2 packages carry Windows owner ids (197608) that root
+# in a rootless container cannot assign, so tar must not try.  The files
+# are owned by root in the image either way.
+RUN --mount=type=bind,from=pkg,target=/opt/mxe-octave/pkg,rw \
+    --mount=type=cache,target=/root/.ccache \
+    export CCACHE_DIR=/root/.ccache CCACHE_MAXSIZE=50G \
+      TAR_OPTIONS=--no-same-owner \
+ && printf 'print-tools:\n\t@echo $(BUILD_TOOLS)\nprint-deps:\n\t@echo $(default-octave_DEPS) $(filter-out $(OCTAVE_TARGET),$(BINARY_DIST_DEPS))\n' \
+      > /tmp/print.mk \
+ && make prerequisites \
+ && make -j "${PARALLEL}" JOBS="${JOBS}" \
+      $(make -s -f Makefile -f /tmp/print.mk print-tools) \
+ && make -j "${PARALLEL}" JOBS="${JOBS}" \
+      $(make -s -f Makefile -f /tmp/print.mk print-deps) \
+ && rm -rf /tmp/print.mk tmp-* log
