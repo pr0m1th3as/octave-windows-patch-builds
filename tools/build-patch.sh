@@ -92,6 +92,7 @@ cat >> "dist/$name/mingw64/share/octave/site/m/startup/octaverc" <<'EOF'
 
 ## octave-windows-patch-builds: packages installed with this test build
 ## stay inside its folder and never touch another Octave's packages.
+[~, ~] = mkdir (fullfile (OCTAVE_HOME, 'patch-build-packages'));
 pkg ('prefix', fullfile (OCTAVE_HOME, 'patch-build-packages'), ...
      fullfile (OCTAVE_HOME, 'patch-build-packages'));
 pkg ('local_list', fullfile (OCTAVE_HOME, 'patch-build-packages', ...
