@@ -10,8 +10,8 @@
 #
 # Only the tracked files of MXE_CLONE at MXE_REVISION go into the image
 # (hg archive), never its working copy, which holds files generated with
-# local paths.  The clone's pkg/ folder of downloaded sources is mounted
-# during the build and is not kept in the image.
+# local paths.  The clone's pkg/ folder of downloaded sources goes into the
+# image too, except Octave's own tarballs, which each build makes itself.
 
 set -euo pipefail
 
@@ -25,16 +25,25 @@ rev=$(hg -R "$clone" log -r "$2" --template '{node|short}')
 tag=${3:-ghcr.io/pr0m1th3as/octave-windows-patch-builds/mxe:$rev}
 context=$(cd "$(dirname "$0")/../image" && pwd)
 
-work=$(mktemp -d)
+# Hard links need the work folder on the same file system as the clone.
+work=$(mktemp -d "$(dirname "$clone")/.build-image.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 hg -R "$clone" archive -r "$rev" "$work/mxe"
 rm -f "$work/mxe/.hg_archival.txt"
 echo "$rev" > "$work/mxe/HG-ID"
 
+mkdir "$work/pkg"
+for f in "$clone"/pkg/*; do
+  case $(basename "$f") in
+    octave-[0-9]*.tar.*) ;;
+    *) ln "$f" "$work/pkg/" ;;
+  esac
+done
+
 podman build \
   --build-context mxe="$work/mxe" \
-  --build-context pkg="$clone/pkg" \
+  --build-context pkg="$work/pkg" \
   --build-arg MXE_REVISION="$rev" \
   --tag "$tag" \
   "$context"

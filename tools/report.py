@@ -4,8 +4,8 @@
 #
 # Usage: report.py OUTCOME RUN_URL REQUEST_DIR RESULT_DIR ARTIFACT_URL SOURCES_URL > comment.md
 #
-# OUTCOME is "refuse", or the result of the build job: "success",
-# "failure" or "cancelled".  REQUEST_DIR and RESULT_DIR are the downloaded
+# OUTCOME is "start" (the comment posted when a build is accepted), "refuse",
+# or the result of the build job: "success", "failure" or "cancelled".  REQUEST_DIR and RESULT_DIR are the downloaded
 # request and result artifacts; either may be missing.
 
 import json
@@ -34,6 +34,17 @@ def main():
         sys.argv[1:7]
     request = load(os.path.join(request_dir, "request.json"))
     result = load(os.path.join(result_dir, "result.json"))
+
+    if outcome == "start":
+        base = request["base"]
+        on = (f"the tip of `{base['value']}`" if base["kind"] == "branch"
+              else f"Mercurial revision `{base['value']}`")
+        print(f"**Build requested** on {on}.  It starts when one of the "
+              "three build slots is free, and takes about two hours.  "
+              f"Follow it [here]({run_url}).  This comment will be updated "
+              "with the result.\n")
+        print(patch_list(request))
+        return
 
     if outcome == "refuse":
         with open(os.path.join(request_dir, "refusal.md"),

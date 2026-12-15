@@ -1,12 +1,15 @@
 # Build GNU Octave for Windows with the patches given in an issue.
 #
-# Three jobs, so that no job both runs patched code and holds a token that
+# Four jobs, so that no job both runs patched code and holds a token that
 # can write:
-#   request  reads the issue, checks the author against the allowlist,
-#            downloads and checks the patches (read-only);
-#   build    applies them and builds, inside the mxe-octave image (no token);
-#   report   comments on the issue with the outcome (may write comments,
-#            runs no patch code).
+#   request      reads the issue, checks the author against the allowlist,
+#                downloads and checks the patches (read-only);
+#   acknowledge  reacts to the request and posts a comment linking the run
+#                (may write comments, runs no patch code);
+#   build        applies the patches and builds, inside the mxe-octave
+#                image (no token);
+#   report       turns that comment into the outcome, or posts a refusal
+#                (may write comments, runs no patch code).
 
 name: Build
 
@@ -50,6 +53,43 @@ jobs:
           name: request
           path: request/
           retention-days: 7
+
+  acknowledge:
+    needs: request
+    if: needs.request.outputs.action == 'build'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      comment-id: ${{ steps.comment.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: request
+          path: request
+      - name: React to the request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.event_name == 'issue_comment' && format('issues/comments/{0}', github.event.comment.id) || format('issues/{0}', github.event.issue.number) }}
+        run: >-
+          gh api --silent "repos/$GITHUB_REPOSITORY/$TARGET/reactions"
+          -f content=eyes
+      - id: comment
+        name: Post the start comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          python3 tools/report.py start "$RUN_URL" request none "" "" \
+            > comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" \
+                 -F body=@comment.md --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: request
@@ -102,7 +142,7 @@ jobs:
           retention-days: 7
 
   report:
-    needs: [request, build]
+    needs: [request, acknowledge, build]
     if: >-
       always() && needs.request.result == 'success' &&
       needs.request.outputs.action != 'ignore'
@@ -130,8 +170,15 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
           ISSUE: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ needs.acknowledge.outputs.comment-id }}
         run: |
           python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
             "$ARTIFACT_URL" "$SOURCES_URL" > comment.md
-          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-            --body-file comment.md
+          if [ -n "$COMMENT_ID" ]; then
+            gh api --silent -X PATCH \
+              "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
+              -F body=@comment.md
+          else
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+              --body-file comment.md
+          fi

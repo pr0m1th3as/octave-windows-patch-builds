@@ -9,8 +9,8 @@
 # Build it with tools/build-image.sh, which supplies the two named build
 # contexts used below:
 #   mxe  the tracked files of mxe-octave at the pinned revision
-#   pkg  the source tarballs mxe-octave downloads, mounted during the build
-#        so that nothing is downloaded again; they are not kept in the image
+#   pkg  the source tarballs mxe-octave downloads: mounted during the build,
+#        so that nothing is downloaded again, and then kept in the image
 
 FROM docker.io/library/debian:trixie
 
@@ -70,3 +70,9 @@ RUN --mount=type=bind,from=pkg,target=/opt/mxe-octave/pkg,rw \
  && make -j "${PARALLEL}" JOBS="${JOBS}" \
       $(make -s -f Makefile -f /tmp/print.mk print-deps) \
  && rm -rf /tmp/print.mk tmp-* log
+
+# mxe-octave checks for the source tarball of every package it is asked to
+# build, even one already built, and downloads it again when it is missing.
+# Keep them, so that a patch build downloads nothing.  They are also the
+# sources of the libraries bundled in every build.
+COPY --from=pkg . /opt/mxe-octave/pkg/
