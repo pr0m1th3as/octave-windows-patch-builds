@@ -1,0 +1,54 @@
+name: Build request
+description: Build GNU Octave for Windows with one or more patches applied.
+title: "Build: "
+labels: ["build"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Builds run only for developers listed in `.github/allowed-users.txt`.
+        Patches are applied in the order given, to the tip of the branch you
+        choose or to a Mercurial revision.  Only `.patch` and `.cset` files
+        are accepted.
+  - type: textarea
+    id: patches
+    attributes:
+      label: Patches
+      description: >
+        Attach the files here, in the order to apply them (drag them into
+        this box, or click the paperclip below it).  Links to files
+        elsewhere are not accepted.
+    validations:
+      required: true
+  - type: dropdown
+    id: build-on
+    attributes:
+      label: Build on
+      description: >
+        The tip of a branch (from the git mirror of Octave on GitHub), or a
+        Mercurial revision given in the next field.
+      options:
+        - default (tip)
+        - stable
+        - bytecode-interpreter
+        - a Mercurial revision (below)
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: hg-revision
+    attributes:
+      label: Mercurial revision
+      description: >
+        Only with "a Mercurial revision" above: the changeset id, 12 or 40
+        hexadecimal characters.  Leave it empty otherwise.
+      placeholder: d90ac68435ee
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (optional)
+      description: What the patches are for, and links to their bug report or forum thread.
+    validations:
+      required: false

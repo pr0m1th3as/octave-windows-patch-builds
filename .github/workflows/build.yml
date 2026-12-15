@@ -1,0 +1,133 @@
+# Build GNU Octave for Windows with the patches given in an issue.
+#
+# Three jobs, so that no job both runs patched code and holds a token that
+# can write:
+#   request  reads the issue, checks the author against the allowlist,
+#            downloads and checks the patches (read-only);
+#   build    applies them and builds, inside the mxe-octave image (no token);
+#   report   comments on the issue with the outcome (may write comments,
+#            runs no patch code).
+
+name: Build
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+env:
+  # A fork may set the repository variable IMAGE to use its own image.
+  IMAGE: ${{ vars.IMAGE || 'ghcr.io/pr0m1th3as/octave-windows-patch-builds/mxe:5ef936208d57' }}
+
+jobs:
+  request:
+    if: >-
+      github.event_name == 'issues' ||
+      (!github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/rebuild'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      action: ${{ steps.parse.outputs.action }}
+      slot: ${{ steps.parse.outputs.slot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: parse
+        run: >-
+          python3 tools/parse-request.py "$GITHUB_EVENT_PATH"
+          .github/allowed-users.txt request
+      - if: steps.parse.outputs.action != 'ignore'
+        uses: actions/upload-artifact@v4
+        with:
+          name: request
+          path: request/
+          retention-days: 7
+
+  build:
+    needs: request
+    if: needs.request.outputs.action == 'build'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 345
+    # At most three builds at a time.  A group keeps one waiting run and
+    # cancels an older waiting one; the report then asks for /rebuild.
+    concurrency:
+      group: build-slot-${{ needs.request.outputs.slot }}
+      cancel-in-progress: false
+    outputs:
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: request
+          path: request
+      # The image is larger than the free space of a fresh runner.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost
+          docker image prune --all --force
+          df -h /
+      - name: Pull the image
+        run: docker pull "$IMAGE"
+      - name: Build
+        run: >-
+          docker run --rm -v "$PWD:/work" -w /work
+          -e JOBS="$(( $(nproc) + 1 ))" "$IMAGE"
+          bash tools/build-patch.sh request out
+      - id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: octave-windows-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: out/*.7z
+          retention-days: 90
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result
+          path: out/result.json
+          retention-days: 7
+
+  report:
+    needs: [request, build]
+    if: >-
+      always() && needs.request.result == 'success' &&
+      needs.request.outputs.action != 'ignore'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: request
+          path: request
+      - if: needs.build.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: result
+          path: result
+      - name: Comment on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ needs.request.outputs.action == 'refuse' && 'refuse' || needs.build.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
+            "$ARTIFACT_URL" > comment.md
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --body-file comment.md

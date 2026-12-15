@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# Build GNU Octave for Windows with patches applied.  Runs inside the
+# mxe-octave image, from the repository's checkout.
+#
+# Usage: tools/build-patch.sh REQUEST_DIR OUT_DIR
+#
+# REQUEST_DIR holds request.json and patches/, as written by
+# tools/parse-request.py.  OUT_DIR receives the 7z and result.json, which
+# names what was built.  JOBS sets the number of parallel jobs.
+
+set -euo pipefail
+
+req=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+jobs=${JOBS:-$(( $(nproc) + 1 ))}
+mxe=/opt/mxe-octave
+work=$(mktemp -d)
+
+field () {
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))
+for k in sys.argv[2].split("."): d=d[k]
+print(d)' "$req/request.json" "$1"
+}
+
+kind=$(field base.kind)
+value=$(field base.value)
+
+## 1. Octave's sources at the requested base.
+src=$work/octave
+if [ "$kind" = branch ]; then
+  git clone --quiet --depth 1 --branch "$value" \
+    https://github.com/gnu-octave/octave.git "$src"
+  built_on="branch \`$value\` at mirror commit \`$(git -C "$src" rev-parse --short=12 HEAD)\`"
+  summary=$(git -C "$src" log -1 --format=%s)
+else
+  hg clone --quiet --noupdate https://hg.octave.org/octave "$src"
+  hg -R "$src" update --quiet -r "$value"
+  built_on="Mercurial revision \`$(hg -R "$src" id -i)\`"
+  summary=$(hg -R "$src" log -r . --template '{desc|firstline}')
+fi
+
+## 2. The patches, in order.
+python3 -c 'import json,sys
+for p in json.load(open(sys.argv[1]))["patches"]: print(p["file"])' \
+  "$req/request.json" > "$work/order"
+while read -r patch; do
+  if [ "$kind" = branch ]; then
+    git -C "$src" apply --verbose "$req/patches/$patch"
+  else
+    hg -R "$src" import --quiet --no-commit "$req/patches/$patch"
+  fi
+done < "$work/order"
+
+## 3. A native build, to make the source tarball mxe-octave builds from.
+(cd "$src" && ./bootstrap)
+mkdir "$work/native"
+(cd "$work/native" && "$src/configure" --quiet && make -j "$jobs" all \
+   && make dist-lzip DIST_IGNORE_HG_STATE=1)
+tarball=$(cd "$work/native" && ls octave-*.tar.lz)
+version=${tarball#octave-}
+version=${version%.tar.lz}
+
+## 4. The Windows build.  The image is configured for the default branch;
+## a stable-branch tarball needs mxe-octave's stable package instead.
+cd "$mxe"
+target=
+for pkg in default-octave stable-octave; do
+  if grep -q "^\$(PKG)_VERSION  *:= *$version\$" "src/$pkg.mk"; then
+    target=$pkg
+  fi
+done
+if [ -z "$target" ]; then
+  echo "mxe-octave has no package for Octave $version" >&2
+  exit 1
+fi
+if [ "$target" = stable-octave ]; then
+  ./configure --with-ccache --enable-octave=stable --enable-devel-tools
+fi
+mv "$work/native/$tarball" pkg/
+touch "src/$target.mk"
+make JOBS="$jobs" "$target"
+make binary-dist-files
+
+## 5. Keep packages installed from this build inside this build.
+name=$(printf 'print-name:\n\t@echo $(OCTAVE_DIST_NAME)\n' \
+       | make -s -f Makefile -f - print-name)
+cat >> "dist/$name/mingw64/share/octave/site/m/startup/octaverc" <<'EOF'
+
+## octave-windows-patch-builds: packages installed with this test build
+## stay inside its folder and never touch another Octave's packages.
+pkg ('prefix', fullfile (OCTAVE_HOME, 'patch-build-packages'), ...
+     fullfile (OCTAVE_HOME, 'patch-build-packages'));
+pkg ('local_list', fullfile (OCTAVE_HOME, 'patch-build-packages', ...
+                             'octave_packages'));
+EOF
+
+(cd dist && p7zip -k "$name")
+mv "dist/$name.7z" "$out/"
+
+python3 - "$out/result.json" "$name.7z" "$built_on" "$summary" "$version" <<'EOF'
+import json, sys
+path, archive, built_on, summary, version = sys.argv[1:]
+json.dump({"archive": archive, "built_on": built_on, "summary": summary,
+           "version": version}, open(path, "w"), indent=2)
+EOF

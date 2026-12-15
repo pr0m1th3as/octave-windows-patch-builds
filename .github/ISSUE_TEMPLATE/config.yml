@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GNU Octave bug tracker
+    url: https://bugs.octave.org
+    about: Report bugs in Octave itself there, not here.
