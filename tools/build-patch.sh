@@ -42,15 +42,28 @@ else
   summary=$(hg -R "$src" log -r . --template '{desc|firstline}')
 fi
 
-## 2. The patches, in order.
+## 2. The patches, in order.  They are applied with the same tolerance as
+## hg import, up to 2 lines of fuzz, and those that needed it are named.
+## On a Mercurial base each is committed, as hg import does by default:
+## hg refuses to import over uncommitted changes.
 python3 -c 'import json,sys
-for p in json.load(open(sys.argv[1]))["patches"]: print(p["file"])' \
+for p in json.load(open(sys.argv[1]))["patches"]: print(p["file"], p["name"])' \
   "$req/request.json" > "$work/order"
-while read -r patch; do
+: > "$work/fuzz"
+while read -r patch name; do
+  file=$req/patches/$patch
   if [ "$kind" = branch ]; then
-    git -C "$src" apply --verbose "$req/patches/$patch"
+    if ! git -C "$src" apply --verbose "$file"; then
+      echo "git apply refused $name; trying patch with fuzz"
+      patch -d "$src" -p1 --fuzz=2 --forward --no-backup-if-mismatch \
+        -i "$file" | tee "$work/applied"
+      grep -q "with fuzz" "$work/applied" && echo "$name" >> "$work/fuzz"
+    fi
   else
-    hg -R "$src" import --quiet --no-commit "$req/patches/$patch"
+    hg -R "$src" import --config ui.username=octave-windows-patch-builds \
+      "$file" 2>&1 | tee "$work/applied"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+    grep -q "with fuzz" "$work/applied" && echo "$name" >> "$work/fuzz"
   fi
 done < "$work/order"
 
@@ -102,9 +115,11 @@ EOF
 (cd dist && p7zip -k "$name")
 mv "dist/$name.7z" "$out/"
 
-python3 - "$out/result.json" "$name.7z" "$tarball" "$built_on" "$summary" "$version" <<'EOF'
+python3 - "$out/result.json" "$name.7z" "$tarball" "$built_on" "$summary" "$version" "$work/fuzz" <<'EOF'
 import json, sys
-path, archive, source, built_on, summary, version = sys.argv[1:]
+path, archive, source, built_on, summary, version, fuzz = sys.argv[1:]
+fuzzy = [l.strip() for l in open(fuzz) if l.strip()]
 json.dump({"archive": archive, "source": source, "built_on": built_on,
-           "summary": summary, "version": version}, open(path, "w"), indent=2)
+           "summary": summary, "version": version, "fuzz": fuzzy},
+          open(path, "w"), indent=2)
 EOF

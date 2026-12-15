@@ -56,6 +56,9 @@ def main():
         print(f"**Built** on {result['built_on']} "
               f"(*{result['summary']}*), Octave {result['version']}.\n")
         print(patch_list(request))
+        if result.get("fuzz"):
+            names = ", ".join(f"`{n}`" for n in result["fuzz"])
+            print(f"Applied with fuzz (as `hg import` allows): {names}.\n")
         print(f"Download: [{result['archive']}]({artifact_url}) "
               "(a GitHub account is needed; kept for 90 days).  Unpack it "
               "anywhere and run `octave.vbs`.  This is a test build, not "
