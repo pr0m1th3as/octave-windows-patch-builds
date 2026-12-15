@@ -26,6 +26,8 @@ env:
   IMAGE: ${{ vars.IMAGE || 'ghcr.io/pr0m1th3as/octave-windows-patch-builds/mxe:5ef936208d57' }}
   # Where the sources of the libraries in that image are published.
   SOURCES_URL: ${{ vars.SOURCES_URL || 'https://github.com/pr0m1th3as/octave-windows-patch-builds/releases/tag/sources-mxe-5ef936208d57' }}
+  # The map from Mercurial changesets to the git mirror's commits.
+  HG_GIT_MAP_URL: ${{ vars.HG_GIT_MAP_URL || 'https://github.com/pr0m1th3as/octave-windows-patch-builds/releases/download/hg-git-map/hg-git-map.txt.gz' }}
 
 jobs:
   request:
@@ -124,7 +126,7 @@ jobs:
       - name: Build
         run: >-
           docker run --rm -v "$PWD:/work" -w /work
-          -e JOBS="$(( $(nproc) + 1 ))" "$IMAGE"
+          -e JOBS="$(( $(nproc) + 1 ))" -e HG_GIT_MAP_URL "$IMAGE"
           bash tools/build-patch.sh request out
       - id: upload
         uses: actions/upload-artifact@v7

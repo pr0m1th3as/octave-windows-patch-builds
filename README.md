@@ -16,7 +16,9 @@ result back, so that anyone reviewing the patch can try it on Windows.
    only as attachments: links to files elsewhere are refused.
 3. Choose what to build on: the tip of `default` (the default), `stable`
    or `bytecode-interpreter`, taken from the git mirror of Octave on GitHub,
-   or a Mercurial revision, given by its changeset id.
+   or a Mercurial revision, given by its changeset id.  A Mercurial revision
+   is found in the git mirror through a map that is updated when new
+   changesets are pulled, so the newest ones may need a little time.
 
 The build starts when the issue is opened, and a comment on the issue links
 to the result when it is done, naming what it was built on.  To build again,

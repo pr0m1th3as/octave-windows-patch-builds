@@ -28,63 +28,51 @@ print(d)' "$req/request.json" "$1"
 kind=$(field base.kind)
 value=$(field base.value)
 
-## 1. Octave's sources at the requested base.
+## 1. Octave's sources at the requested base, always from the git mirror.
+## A Mercurial revision is looked up in the map from Mercurial changesets to
+## the mirror's commits that this repository publishes.
+mirror=https://github.com/gnu-octave/octave.git
+map_url=${HG_GIT_MAP_URL:-https://github.com/pr0m1th3as/octave-windows-patch-builds/releases/download/hg-git-map/hg-git-map.txt.gz}
 src=$work/octave
 if [ "$kind" = branch ]; then
-  git clone --quiet --depth 1 --branch "$value" \
-    https://github.com/gnu-octave/octave.git "$src"
+  git clone --quiet --depth 1 --branch "$value" "$mirror" "$src"
   built_on="branch \`$value\` at mirror commit \`$(git -C "$src" rev-parse --short=12 HEAD)\`"
-  summary=$(git -C "$src" log -1 --format=%s)
 else
-  # The files of that one revision, not a clone: a clone over HTTPS stops
-  # at the old file names with a doubled slash in Octave's history, which
-  # current Mercurial refuses.  A repository with that revision as its only
-  # commit lets hg import apply the patches as usual.
-  wget --quiet --tries=3 -O "$work/octave.tar.gz" \
-    "https://hg.savannah.gnu.org/hgweb/octave/archive/$value.tar.gz"
-  mkdir "$src"
-  tar -xzf "$work/octave.tar.gz" -C "$src" --strip-components=1
-  node=$(sed -n 's/^node: //p' "$src/.hg_archival.txt")
-  rm -f "$src/.hg_archival.txt"
-  hg init "$src"
-  (cd "$src" && find . -path ./.hg -prune -o -type f -print0 \
-     | xargs -0 hg add --quiet)
-  hg -R "$src" commit --quiet -u octave-windows-patch-builds \
-    -m "Octave at Mercurial revision $node"
-  built_on="Mercurial revision \`${node:0:12}\`"
-  summary=
+  wget --quiet --tries=3 -O "$work/map.gz" "$map_url"
+  zcat "$work/map.gz" | awk -v r="$value" 'index($1, r) == 1' > "$work/found"
+  if [ "$(wc -l < "$work/found")" -ne 1 ]; then
+    echo "Mercurial revision $value is not in the map (or is ambiguous):" >&2
+    echo "it may be newer than the map's last update, or on a branch the" >&2
+    echo "git mirror does not carry." >&2
+    exit 1
+  fi
+  read -r node sha < "$work/found"
+  git init --quiet "$src"
+  git -C "$src" fetch --quiet --depth 1 "$mirror" "$sha"
+  git -C "$src" checkout --quiet FETCH_HEAD
+  built_on="Mercurial revision \`${node:0:12}\` (mirror commit \`${sha:0:12}\`)"
 fi
+summary=$(git -C "$src" log -1 --format=%s)
 
-## 2. The patches, in order.  They are applied with the same tolerance as
-## hg import, up to 2 lines of fuzz, and those that needed it are named.
-## On a Mercurial base each is committed, as hg import does by default:
-## hg refuses to import over uncommitted changes.
+## 2. The patches, in order, with the same tolerance as hg import: up to 2
+## lines of fuzz.  Those that needed it are named in the result.
 python3 -c 'import json,sys
 for p in json.load(open(sys.argv[1]))["patches"]: print(p["file"], p["name"])' \
   "$req/request.json" > "$work/order"
 : > "$work/fuzz"
 while read -r patch name; do
   file=$req/patches/$patch
-  if [ "$kind" = branch ]; then
-    if ! git -C "$src" apply --verbose "$file"; then
-      echo "git apply refused $name; trying patch with fuzz"
-      patch -d "$src" -p1 --fuzz=2 --forward --no-backup-if-mismatch \
-        -i "$file" | tee "$work/applied"
-      grep -q "with fuzz" "$work/applied" && echo "$name" >> "$work/fuzz"
-    fi
-  else
-    hg -R "$src" import --config ui.username=octave-windows-patch-builds \
-      "$file" 2>&1 | tee "$work/applied"
-    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+  if ! git -C "$src" apply --verbose "$file"; then
+    echo "git apply refused $name; trying patch with fuzz"
+    patch -d "$src" -p1 --fuzz=2 --forward --no-backup-if-mismatch \
+      -i "$file" | tee "$work/applied"
     grep -q "with fuzz" "$work/applied" && echo "$name" >> "$work/fuzz"
   fi
 done < "$work/order"
 
 ## 3. A native build, to make the source tarball mxe-octave builds from.
-## On a Mercurial base, name Octave's revision rather than the local
-## repository's in the version information.
+## On a Mercurial base, the version information names that revision.
 if [ "$kind" = hg ]; then
-  rm -rf "$src/.hg"
   echo "${node:0:12}+" > "$src/HG-ID"
 fi
 (cd "$src" && ./bootstrap)
