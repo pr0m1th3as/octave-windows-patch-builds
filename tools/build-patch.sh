@@ -15,6 +15,9 @@ set -euo pipefail
 req=$(cd "$1" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
+
+# The stage the build is in, kept in OUT_DIR so that a failure can name it.
+stage () { printf '%s\n' "$1" > "$out/stage"; echo "=== $1"; }
 jobs=${JOBS:-$(( $(nproc) + 1 ))}
 mxe=/opt/mxe-octave
 work=$(mktemp -d)
@@ -29,6 +32,7 @@ kind=$(field base.kind)
 value=$(field base.value)
 
 ## 1. Octave's sources at the requested base, always from the git mirror.
+stage "fetching Octave's sources"
 ## A Mercurial revision is looked up in the map from Mercurial changesets to
 ## the mirror's commits that this repository publishes.
 mirror=https://github.com/gnu-octave/octave.git
@@ -60,7 +64,10 @@ python3 -c 'import json,sys
 for p in json.load(open(sys.argv[1]))["patches"]: print(p["file"], p["name"])' \
   "$req/request.json" > "$work/order"
 : > "$work/fuzz"
+n=0
 while read -r patch name; do
+  n=$((n + 1))
+  stage "applying patch $n, \`$name\`"
   file=$req/patches/$patch
   if ! git -C "$src" apply --verbose "$file"; then
     echo "git apply refused $name; trying patch with fuzz"
@@ -75,10 +82,12 @@ done < "$work/order"
 if [ "$kind" = hg ]; then
   echo "${node:0:12}+" > "$src/HG-ID"
 fi
+stage "running bootstrap and configure for the native build"
 (cd "$src" && ./bootstrap)
 mkdir "$work/native"
-(cd "$work/native" && "$src/configure" --quiet && make -j "$jobs" all \
-   && make dist-lzip DIST_IGNORE_HG_STATE=1)
+(cd "$work/native" && "$src/configure" --quiet)
+stage "the native build and its source tarball (make dist-lzip)"
+(cd "$work/native" && make -j "$jobs" all && make dist-lzip DIST_IGNORE_HG_STATE=1)
 tarball=$(cd "$work/native" && ls octave-*.tar.lz)
 version=${tarball#octave-}
 version=${version%.tar.lz}
@@ -102,7 +111,9 @@ fi
 cp "$work/native/$tarball" "$out/"
 mv "$work/native/$tarball" pkg/
 touch "src/$target.mk"
+stage "the cross build of Octave for Windows (mxe-octave)"
 make JOBS="$jobs" "$target"
+stage "assembling and packing the Windows distribution"
 make binary-dist-files
 
 ## 5. Keep packages installed from this build inside this build.  The
@@ -132,3 +143,4 @@ json.dump({"archive": archive, "source": source, "built_on": built_on,
            "summary": summary, "version": version, "fuzz": fuzzy},
           open(path, "w"), indent=2)
 EOF
+rm -f "$out/stage"

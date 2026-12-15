@@ -8,8 +8,8 @@ body:
       value: |
         Builds run only for developers listed in `.github/allowed-users.txt`.
         Patches are applied in the order given, to the tip of the branch you
-        choose or to a Mercurial revision.  Only `.patch` and `.cset` files
-        are accepted.
+        choose or to a Mercurial revision.  Only `.patch` files are accepted;
+        GitHub refuses `.cset` attachments, so rename a `.cset` to `.patch`.
   - type: textarea
     id: patches
     attributes:

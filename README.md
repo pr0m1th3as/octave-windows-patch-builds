@@ -12,8 +12,9 @@ result back, so that anyone reviewing the patch can try it on Windows.
 
 1. Open a new issue with the **Build request** form.
 2. Attach the patch files to the issue, in the order to apply them.  Only
-   `.patch` and `.cset` files are accepted, as made by `hg export`, and
-   only as attachments: links to files elsewhere are refused.
+   `.patch` files are accepted, as made by `hg export`, and only as
+   attachments: links to files elsewhere are refused.  GitHub does not
+   accept `.cset` attachments, so rename a `.cset` file to `.patch`.
 3. Choose what to build on: the tip of `default` (the default), `stable`
    or `bytecode-interpreter`, taken from the git mirror of Octave on GitHub,
    or a Mercurial revision, given by its changeset id.  A Mercurial revision

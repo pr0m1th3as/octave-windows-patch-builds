@@ -40,7 +40,6 @@ jobs:
       contents: read
     outputs:
       action: ${{ steps.parse.outputs.action }}
-      slot: ${{ steps.parse.outputs.slot }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,11 +98,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 345
-    # At most three builds at a time.  A group keeps one waiting run and
-    # cancels an older waiting one; the report then asks for /rebuild.
+    # One build per issue: a /rebuild replaces the issue's running build.
+    # Builds for different issues run side by side.
     concurrency:
-      group: build-slot-${{ needs.request.outputs.slot }}
-      cancel-in-progress: false
+      group: build-issue-${{ github.event.issue.number }}
+      cancel-in-progress: true
     outputs:
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
     steps:
@@ -123,11 +122,14 @@ jobs:
           df -h /
       - name: Pull the image
         run: docker pull "$IMAGE"
+      # The output is kept, so that a failure can be reported with its stage
+      # and its last lines.
       - name: Build
-        run: >-
-          docker run --rm -v "$PWD:/work" -w /work
-          -e JOBS="$(( $(nproc) + 1 ))" -e HG_GIT_MAP_URL "$IMAGE"
-          bash tools/build-patch.sh request out
+        run: |
+          set -o pipefail
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e JOBS="$(( $(nproc) + 1 ))" -e HG_GIT_MAP_URL "$IMAGE" \
+            bash tools/build-patch.sh request out 2>&1 | tee build.log
       - id: upload
         uses: actions/upload-artifact@v7
         with:
@@ -141,6 +143,18 @@ jobs:
         with:
           name: result
           path: out/result.json
+          retention-days: 7
+      - name: Keep the stage and the last lines of a failed build
+        if: failure()
+        run: |
+          mkdir -p failure
+          cp out/stage failure/ 2>/dev/null || echo "preparing the build" > failure/stage
+          tail -n 25 build.log > failure/tail || true
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure
+          path: failure/
           retention-days: 7
 
   report:
@@ -165,6 +179,12 @@ jobs:
         with:
           name: result
           path: result
+      - if: needs.build.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: failure
+          path: failure
       - name: Comment on the issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -175,7 +195,7 @@ jobs:
           COMMENT_ID: ${{ needs.acknowledge.outputs.comment-id }}
         run: |
           python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
-            "$ARTIFACT_URL" "$SOURCES_URL" > comment.md
+            "$ARTIFACT_URL" "$SOURCES_URL" failure > comment.md
           if [ -n "$COMMENT_ID" ]; then
             gh api --silent -X PATCH \
               "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \

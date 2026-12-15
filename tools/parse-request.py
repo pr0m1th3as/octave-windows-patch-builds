@@ -14,8 +14,8 @@
 #           downloaded and checked into OUTDIR/patches/, in order.
 #
 # Everything taken from the issue is treated as data: it is never passed to
-# a shell.  The action, the issue number and a concurrency slot are written
-# to $GITHUB_OUTPUT when it is set.
+# a shell.  The action and the issue number are written to $GITHUB_OUTPUT
+# when it is set.
 
 import hashlib
 import json
@@ -25,7 +25,6 @@ import sys
 import urllib.parse
 import urllib.request
 
-SLOTS = 3
 MAX_PATCHES = 20
 MAX_BYTES = 5 * 1024 * 1024
 EXTENSIONS = (".patch", ".cset")
@@ -224,7 +223,6 @@ def main():
         with open(output, "a", encoding="utf-8") as f:
             f.write(f"action={action}\n")
             f.write(f"issue={number}\n")
-            f.write(f"slot={number % SLOTS}\n")
 
 
 if __name__ == "__main__":

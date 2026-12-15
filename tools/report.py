@@ -2,11 +2,13 @@
 #
 # Write the comment that reports a build request's outcome.
 #
-# Usage: report.py OUTCOME RUN_URL REQUEST_DIR RESULT_DIR ARTIFACT_URL SOURCES_URL > comment.md
+# Usage: report.py OUTCOME RUN_URL REQUEST_DIR RESULT_DIR ARTIFACT_URL
+#                  SOURCES_URL [FAILURE_DIR] > comment.md
 #
 # OUTCOME is "start" (the comment posted when a build is accepted), "refuse",
-# or the result of the build job: "success", "failure" or "cancelled".  REQUEST_DIR and RESULT_DIR are the downloaded
-# request and result artifacts; either may be missing.
+# or the result of the build job: "success", "failure" or "cancelled".
+# REQUEST_DIR, RESULT_DIR and FAILURE_DIR are the downloaded request, result
+# and failure artifacts; any of them may be missing.
 
 import json
 import os
@@ -21,6 +23,14 @@ def load(path):
         return None
 
 
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def patch_list(request):
     if not request:
         return ""
@@ -32,6 +42,7 @@ def patch_list(request):
 def main():
     outcome, run_url, request_dir, result_dir, artifact_url, sources_url = \
         sys.argv[1:7]
+    failure_dir = sys.argv[7] if len(sys.argv) > 7 else ""
     request = load(os.path.join(request_dir, "request.json"))
     result = load(os.path.join(result_dir, "result.json"))
 
@@ -39,8 +50,8 @@ def main():
         base = request["base"]
         on = (f"the tip of `{base['value']}`" if base["kind"] == "branch"
               else f"Mercurial revision `{base['value']}`")
-        print(f"**Build requested** on {on}.  It starts when one of the "
-              "three build slots is free, and takes about two hours.  "
+        print(f"**Build requested** on {on}.  It starts as soon as a "
+              "runner is free and takes about an hour and a half.  "
               f"Follow it [here]({run_url}).  This comment will be updated "
               "with the result.\n")
         print(patch_list(request))
@@ -69,12 +80,21 @@ def main():
               f"bundled libraries are in [this release]({sources_url}).\n")
         print(f"[Build log]({run_url})")
     elif outcome == "cancelled":
-        print("**Build cancelled.**  A newer request took its place in the "
-              "queue, or it ran out of time.  Comment `/rebuild` to try "
+        print("**Build cancelled.**  A newer `/rebuild` of this issue took "
+              "its place, or it ran out of time.  Comment `/rebuild` to try "
               f"again.  [Build log]({run_url})")
     else:
-        print("**Build failed.**  The patches may not apply to this base, or "
-              f"the build stopped with an error: see the [build log]({run_url}).\n")
+        stage = read(os.path.join(failure_dir, "stage")) if failure_dir else ""
+        tail = read(os.path.join(failure_dir, "tail")) if failure_dir else ""
+        where = f" while {stage}" if stage else ""
+        print(f"**Build failed{where}.**", end="")
+        if stage.startswith("applying patch"):
+            print("  It does not apply to this base, even with the 2 lines "
+                  "of fuzz `hg import` allows.", end="")
+        print(f"  See the [build log]({run_url}).\n")
+        if tail:
+            print("Last lines of the output:\n")
+            print("```\n" + tail.replace("```", "'''").rstrip() + "\n```\n")
         print(patch_list(request))
 
 
