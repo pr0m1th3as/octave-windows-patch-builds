@@ -36,7 +36,7 @@ if [ "$kind" = branch ]; then
   built_on="branch \`$value\` at mirror commit \`$(git -C "$src" rev-parse --short=12 HEAD)\`"
   summary=$(git -C "$src" log -1 --format=%s)
 else
-  hg clone --quiet --noupdate https://hg.savannah.gnu.org/hgweb/octave "$src"
+  hg clone --quiet --noupdate https://hg.savannah.gnu.org/hgweb/octave/ "$src"
   hg -R "$src" update --quiet -r "$value"
   built_on="Mercurial revision \`$(hg -R "$src" id -i)\`"
   summary=$(hg -R "$src" log -r . --template '{desc|firstline}')
@@ -98,9 +98,11 @@ touch "src/$target.mk"
 make JOBS="$jobs" "$target"
 make binary-dist-files
 
-## 5. Keep packages installed from this build inside this build.
-name=$(printf 'print-name:\n\t@echo $(OCTAVE_DIST_NAME)\n' \
-       | make -s -f Makefile -f - print-name)
+## 5. Keep packages installed from this build inside this build.  The
+## folder's name holds the minute mxe-octave made it in, so take it from
+## dist/ rather than asking make for it again.
+name=$(cd dist && ls -d octave-*/ | head -n 1)
+name=${name%/}
 cat >> "dist/$name/mingw64/share/octave/site/m/startup/octaverc" <<'EOF'
 
 ## octave-windows-patch-builds: packages installed with this test build
