@@ -10,12 +10,13 @@
 #   ignore  the issue is not a build request, or the comment is not
 #           /rebuild: nothing happens, no comment is posted;
 #   refuse  the request cannot be built: OUTDIR/refusal.md says why;
-#   build   OUTDIR/request.json describes the base, and the patches are
-#           downloaded and checked into OUTDIR/patches/, in order.
+#   build   OUTDIR/request.json describes the base and whether the test
+#           suite is to run, and the patches are downloaded and checked
+#           into OUTDIR/patches/, in order.
 #
 # Everything taken from the issue is treated as data: it is never passed to
-# a shell.  The action and the issue number are written to $GITHUB_OUTPUT
-# when it is set.
+# a shell.  The action, the issue number and whether to run the test suite
+# ("true" or "false") are written to $GITHUB_OUTPUT when it is set.
 
 import hashlib
 import json
@@ -151,6 +152,13 @@ def base(fields):
     raise Refusal("Unknown choice under \"Build on\".")
 
 
+def tests(fields):
+    """Whether the test suite was asked for.  An issue opened before the
+    form had the box has no "Tests" section, and runs no tests."""
+    return re.search(r"^\s*-\s*\[[xX]\]\s*Run the test suite",
+                     fields.get("Tests", ""), re.MULTILINE) is not None
+
+
 def decide(event, users, outdir):
     issue = event["issue"]
     if "comment" in event:
@@ -172,7 +180,7 @@ def decide(event, users, outdir):
                       "access.")
 
     request = {"issue": issue["number"], "author": author,
-               "base": base(fields), "patches": []}
+               "base": base(fields), "tests": tests(fields), "patches": []}
 
     links = patch_links(fields["Patches"])
     if not links:
@@ -217,12 +225,19 @@ def main():
             f.write(str(reason) + "\n")
 
     number = event["issue"]["number"]
+    run_tests = "false"
+    if action == "build":
+        with open(os.path.join(outdir, "request.json"),
+                  encoding="utf-8") as f:
+            run_tests = "true" if json.load(f)["tests"] else "false"
     print(f"action={action}")
+    print(f"tests={run_tests}")
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as f:
             f.write(f"action={action}\n")
             f.write(f"issue={number}\n")
+            f.write(f"tests={run_tests}\n")
 
 
 if __name__ == "__main__":

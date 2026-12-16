@@ -45,6 +45,17 @@ body:
       placeholder: d90ac68435ee
     validations:
       required: false
+  - type: checkboxes
+    id: tests
+    attributes:
+      label: Tests
+      description: >
+        After the build, Octave's test suite (`__run_test_suite__`) can be
+        run on a Windows runner, and its summary added to the result.  This
+        adds to the time a request takes.
+      options:
+        - label: Run the test suite on Windows
+          required: false
   - type: textarea
     id: notes
     attributes:

@@ -1,6 +1,6 @@
 # Build GNU Octave for Windows with the patches given in an issue.
 #
-# Four jobs, so that no job both runs patched code and holds a token that
+# Six jobs, so that no job both runs patched code and holds a token that
 # can write:
 #   request      reads the issue, checks the author against the allowlist,
 #                downloads and checks the patches (read-only);
@@ -8,8 +8,12 @@
 #                (may write comments, runs no patch code);
 #   build        applies the patches and builds, inside the mxe-octave
 #                image (no token);
-#   report       turns that comment into the outcome, or posts a refusal
-#                (may write comments, runs no patch code).
+#   test         when the request asks for it, runs Octave's test suite on
+#                the build, on a Windows runner (no token);
+#   report       turns that comment into the build's outcome, or posts a
+#                refusal (may write comments, runs no patch code);
+#   report-tests adds the test suite's result to that comment (may write
+#                comments, runs no patch code).
 
 name: Build
 
@@ -40,6 +44,7 @@ jobs:
       contents: read
     outputs:
       action: ${{ steps.parse.outputs.action }}
+      tests: ${{ steps.parse.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -157,6 +162,58 @@ jobs:
           path: failure/
           retention-days: 7
 
+  test:
+    needs: [request, build]
+    if: needs.build.result == 'success' && needs.request.outputs.tests == 'true'
+    runs-on: windows-latest
+    permissions: {}
+    timeout-minutes: 300
+    outputs:
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: octave-windows-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: build
+      - name: Unpack the build
+        run: |
+          set -euo pipefail
+          archive=$(cygpath -w "$(ls build/*.7z)")
+          7z x -y -o'C:\octave-test' "$archive" > /dev/null
+          root=$(ls -d /c/octave-test/octave-*-w64)
+          echo "OCTAVE=$root/octave-launch.exe" >> "$GITHUB_ENV"
+      # The suite's output is kept whole: the report quotes its summary of
+      # failures, and the last lines if it did not finish.
+      - name: Run the test suite
+        run: |
+          set -o pipefail
+          mkdir tests
+          cd tests
+          script=$(cygpath -m "$GITHUB_WORKSPACE/tools/run-test-suite.m")
+          "$OCTAVE" --no-gui --norc --silent --no-history \
+            --eval "source ('$script')" 2>&1 | tee suite.log
+          test -f tests.json
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: |
+            tests/tests.json
+            tests/suite.log
+            tests/test_suite.log
+          retention-days: 90
+          if-no-files-found: ignore
+
+  # The result of the build is reported as soon as it is known, so that the
+  # download need not wait for the test suite; report-tests then rewrites
+  # the same comment with the suite's result added.
   report:
     needs: [request, acknowledge, build]
     if: >-
@@ -189,13 +246,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OUTCOME: ${{ needs.request.outputs.action == 'refuse' && 'refuse' || needs.build.result }}
+          TESTS_OUTCOME: ${{ needs.build.result == 'success' && needs.request.outputs.tests == 'true' && 'running' || 'skipped' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
           ISSUE: ${{ github.event.issue.number }}
           COMMENT_ID: ${{ needs.acknowledge.outputs.comment-id }}
         run: |
           python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
-            "$ARTIFACT_URL" "$SOURCES_URL" failure > comment.md
+            "$ARTIFACT_URL" "$SOURCES_URL" failure \
+            "$TESTS_OUTCOME" tests "" > comment.md
           if [ -n "$COMMENT_ID" ]; then
             gh api --silent -X PATCH \
               "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
@@ -204,3 +263,47 @@ jobs:
             gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
               --body-file comment.md
           fi
+
+  report-tests:
+    needs: [request, acknowledge, build, test, report]
+    if: >-
+      always() && needs.build.result == 'success' &&
+      needs.request.outputs.tests == 'true' &&
+      needs.acknowledge.outputs.comment-id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: request
+          path: request
+      - uses: actions/download-artifact@v8
+        with:
+          name: result
+          path: result
+      - if: needs.test.result == 'success' || needs.test.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: tests-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: tests
+      - name: Add the test suite's result to the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS_OUTCOME: ${{ needs.test.result }}
+          TESTS_URL: ${{ needs.test.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
+          COMMENT_ID: ${{ needs.acknowledge.outputs.comment-id }}
+        run: |
+          python3 tools/report.py success "$RUN_URL" request result \
+            "$ARTIFACT_URL" "$SOURCES_URL" failure \
+            "$TESTS_OUTCOME" tests "$TESTS_URL" > comment.md
+          gh api --silent -X PATCH \
+            "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
+            -F body=@comment.md

@@ -26,8 +26,8 @@ prebuilt container image as this repository, which is public.
 4. **Keep the workflows' default permissions read-only.**  In
    **Settings**, open **Actions** and then **General** in the left sidebar.
    Under **Workflow permissions**, choose **Read repository contents and
-   packages permissions**, and save.  The one job that writes, the comment
-   with the result, asks for that permission itself.
+   packages permissions**, and save.  The jobs that write the comment with
+   the result ask for that permission themselves.
 
 5. **List who may request builds.**  Edit `.github/allowed-users.txt` in
    your fork so that it holds your own GitHub login, and the login of

@@ -20,9 +20,13 @@ result back, so that anyone reviewing the patch can try it on Windows.
    or a Mercurial revision, given by its changeset id.  A Mercurial revision
    is found in the git mirror through a map that is updated when new
    changesets are pulled, so the newest ones may need a little time.
+4. Tick **Run the test suite on Windows** to have Octave's test suite run
+   on the build afterwards.
 
 The build starts when the issue is opened, and a comment on the issue links
-to the result when it is done, naming what it was built on.  To build again,
+to the result when it is done, naming what it was built on.  When the test
+suite was asked for, the download is there as soon as the build is done,
+and the same comment is updated again with the suite's result.  To build again,
 comment `/rebuild` on the issue: a branch is then taken at its new tip, a
 Mercurial revision stays the same.
 
@@ -46,8 +50,12 @@ replace an installed Octave.
 The archive is attached to the workflow run as an artifact, kept for 90
 days.  Downloading it needs a GitHub account.
 
-The builds are not tested here: they show that the patches build on
-Windows, and give reviewers something to try.
+A build shows that the patches build on Windows, and gives reviewers
+something to try.  When the request asks for it, Octave's test suite
+(`__run_test_suite__`) then runs on the build on a GitHub-hosted Windows
+runner: the comment gives its summary and the files with failing tests,
+and the suite's output and `test_suite.log` are kept for 90 days.  Without
+it, a build is not tested here.
 
 ## Source code
 
