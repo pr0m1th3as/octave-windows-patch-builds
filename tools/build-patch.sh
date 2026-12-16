@@ -83,7 +83,18 @@ if [ "$kind" = hg ]; then
   echo "${node:0:12}+" > "$src/HG-ID"
 fi
 stage "running bootstrap and configure for the native build"
-(cd "$src" && ./bootstrap)
+## bootstrap clones gnulib from Savannah and checks out the GNULIB_REVISION
+## that Octave's bootstrap.conf pins.  If Savannah fails, the clone leaves no
+## gnulib-tool behind: the same revision is then cloned from a mirror.
+gnulib_mirror=${GNULIB_MIRROR_URL:-https://github.com/coreutils/gnulib.git}
+if ! (cd "$src" && ./bootstrap); then
+  if [ -f "$src/gnulib/gnulib-tool" ]; then
+    exit 1
+  fi
+  echo "cloning gnulib from Savannah failed; trying $gnulib_mirror"
+  rm -rf "$src/gnulib"
+  (cd "$src" && GNULIB_URL=$gnulib_mirror ./bootstrap)
+fi
 mkdir "$work/native"
 (cd "$work/native" && "$src/configure" --quiet)
 stage "the native build and its source tarball (make dist-lzip)"
