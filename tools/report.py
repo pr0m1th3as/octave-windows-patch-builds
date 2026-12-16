@@ -6,8 +6,10 @@
 #                  SOURCES_URL [FAILURE_DIR [TESTS_OUTCOME TESTS_DIR
 #                  TESTS_URL]] > comment.md
 #
-# OUTCOME is "start" (the comment posted when a build is accepted), "refuse",
-# or the result of the build job: "success", "failure" or "cancelled".
+# OUTCOME is "start" (the comment posted when a request is accepted),
+# "refuse", the result of the build job ("success", "failure" or
+# "cancelled"), or "tested" for /test, which reports the test suite on an
+# earlier run's build.
 # TESTS_OUTCOME is "running" while the test suite runs, then the result of
 # the test job; "skipped" or empty when the suite is not run.  REQUEST_DIR,
 # RESULT_DIR, FAILURE_DIR and TESTS_DIR are the downloaded request, result,
@@ -104,6 +106,13 @@ def tests_report(outcome, tests_dir, tests_url, run_url):
     return text + f"\nSee the {logs}.\n"
 
 
+def tested_build(request):
+    """The earlier run whose build a /test runs on, as a link."""
+    build = request["test_of"]
+    return (f"[run {build['run']}]({build['run_url']}) on "
+            f"{build['created'][:10]}")
+
+
 def main():
     outcome, run_url, request_dir, result_dir, artifact_url, sources_url = \
         sys.argv[1:7]
@@ -111,6 +120,14 @@ def main():
     tests_outcome, tests_dir, tests_url = (sys.argv[8:11] + ["", "", ""])[:3]
     request = load(os.path.join(request_dir, "request.json"))
     result = load(os.path.join(result_dir, "result.json"))
+
+    if outcome == "start" and "test_of" in request:
+        print("**Test requested** of the build made by "
+              f"{tested_build(request)}.  Octave's test suite runs on it on "
+              f"Windows as soon as a runner is free.  Follow it [here]"
+              f"({run_url}).  This comment will be updated with the "
+              "result.\n")
+        return
 
     if outcome == "start":
         base = request["base"]
@@ -126,9 +143,17 @@ def main():
         return
 
     if outcome == "refuse":
+        what = ("Test" if read(os.path.join(request_dir, "kind")) == "test"
+                else "Build")
         with open(os.path.join(request_dir, "refusal.md"),
                   encoding="utf-8") as f:
-            print("**Build not started.**  " + f.read().strip())
+            print(f"**{what} not started.**  " + f.read().strip())
+        return
+
+    if outcome == "tested":
+        print(f"On the build made by {tested_build(request)}:\n")
+        print(tests_report(tests_outcome, tests_dir, tests_url, run_url))
+        print(f"[Test log]({run_url})")
         return
 
     if outcome == "success" and result:

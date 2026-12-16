@@ -3,15 +3,18 @@
 # Six jobs, so that no job both runs patched code and holds a token that
 # can write:
 #   request      reads the issue, checks the author against the allowlist,
-#                downloads and checks the patches (read-only);
+#                downloads and checks the patches, or for /test finds the
+#                issue's newest build (read-only);
 #   acknowledge  reacts to the request and posts a comment linking the run
 #                (may write comments, runs no patch code);
 #   build        applies the patches and builds, inside the mxe-octave
 #                image (no token);
-#   test         when the request asks for it, runs Octave's test suite on
-#                the build, on a Windows runner (no token);
+#   test         when the request asks for it, or on /test, runs Octave's
+#                test suite on the build, on a Windows runner (a read-only
+#                token, to fetch an earlier run's build for /test);
 #   report       turns that comment into the build's outcome, or posts a
 #                refusal (may write comments, runs no patch code);
+#                /test has no build, so no report
 #   report-tests adds the test suite's result to that comment (may write
 #                comments, runs no patch code).
 
@@ -38,18 +41,24 @@ jobs:
     if: >-
       github.event_name == 'issues' ||
       (!github.event.issue.pull_request &&
-       startsWith(github.event.comment.body, '/rebuild'))
+       (startsWith(github.event.comment.body, '/rebuild') ||
+        startsWith(github.event.comment.body, '/test')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       action: ${{ steps.parse.outputs.action }}
       tests: ${{ steps.parse.outputs.tests }}
+      test-run: ${{ steps.parse.outputs.test-run }}
+      test-artifact: ${{ steps.parse.outputs.test-artifact }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - id: parse
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: >-
           python3 tools/parse-request.py "$GITHUB_EVENT_PATH"
           .github/allowed-users.txt request
@@ -62,7 +71,9 @@ jobs:
 
   acknowledge:
     needs: request
-    if: needs.request.outputs.action == 'build'
+    if: >-
+      needs.request.outputs.action == 'build' ||
+      needs.request.outputs.action == 'test'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -164,10 +175,19 @@ jobs:
 
   test:
     needs: [request, build]
-    if: needs.build.result == 'success' && needs.request.outputs.tests == 'true'
+    if: >-
+      always() && needs.request.result == 'success' &&
+      ((needs.build.result == 'success' &&
+        needs.request.outputs.tests == 'true') ||
+       needs.request.outputs.action == 'test')
     runs-on: windows-latest
-    permissions: {}
+    permissions:
+      actions: read
     timeout-minutes: 300
+    # One test run per issue: a newer one replaces it.
+    concurrency:
+      group: test-issue-${{ github.event.issue.number }}
+      cancel-in-progress: true
     outputs:
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
     defaults:
@@ -177,9 +197,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - if: needs.request.outputs.action == 'build'
+        uses: actions/download-artifact@v8
         with:
           name: octave-windows-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: build
+      # /test: the build of an earlier run, found by the request job.
+      - if: needs.request.outputs.action == 'test'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.request.outputs.test-artifact }}
+          run-id: ${{ needs.request.outputs.test-run }}
+          github-token: ${{ github.token }}
           path: build
       - name: Unpack the build
         run: |
@@ -218,7 +247,8 @@ jobs:
     needs: [request, acknowledge, build]
     if: >-
       always() && needs.request.result == 'success' &&
-      needs.request.outputs.action != 'ignore'
+      needs.request.outputs.action != 'ignore' &&
+      needs.request.outputs.action != 'test'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -267,9 +297,10 @@ jobs:
   report-tests:
     needs: [request, acknowledge, build, test, report]
     if: >-
-      always() && needs.build.result == 'success' &&
-      needs.request.outputs.tests == 'true' &&
-      needs.acknowledge.outputs.comment-id != ''
+      always() && needs.acknowledge.outputs.comment-id != '' &&
+      ((needs.build.result == 'success' &&
+        needs.request.outputs.tests == 'true') ||
+       needs.request.outputs.action == 'test')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -282,7 +313,8 @@ jobs:
         with:
           name: request
           path: request
-      - uses: actions/download-artifact@v8
+      - if: needs.request.outputs.action == 'build'
+        uses: actions/download-artifact@v8
         with:
           name: result
           path: result
@@ -295,13 +327,14 @@ jobs:
       - name: Add the test suite's result to the comment
         env:
           GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ needs.request.outputs.action == 'test' && 'tested' || 'success' }}
           TESTS_OUTCOME: ${{ needs.test.result }}
           TESTS_URL: ${{ needs.test.outputs.artifact-url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ARTIFACT_URL: ${{ needs.build.outputs.artifact-url }}
           COMMENT_ID: ${{ needs.acknowledge.outputs.comment-id }}
         run: |
-          python3 tools/report.py success "$RUN_URL" request result \
+          python3 tools/report.py "$OUTCOME" "$RUN_URL" request result \
             "$ARTIFACT_URL" "$SOURCES_URL" failure \
             "$TESTS_OUTCOME" tests "$TESTS_URL" > comment.md
           gh api --silent -X PATCH \

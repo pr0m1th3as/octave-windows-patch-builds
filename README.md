@@ -28,7 +28,9 @@ to the result when it is done, naming what it was built on.  When the test
 suite was asked for, the download is there as soon as the build is done,
 and the same comment is updated again with the suite's result.  To build again,
 comment `/rebuild` on the issue: a branch is then taken at its new tip, a
-Mercurial revision stays the same.
+Mercurial revision stays the same.  To run the test suite on a build that
+is already done, comment `/test`: it runs on the issue's newest build that
+is still kept, without building again.
 
 Builds run only for developers listed in
 [`.github/allowed-users.txt`](.github/allowed-users.txt).  To be added, open
