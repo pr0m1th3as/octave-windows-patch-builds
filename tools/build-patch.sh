@@ -82,6 +82,15 @@ done < "$work/order"
 if [ "$kind" = hg ]; then
   echo "${node:0:12}+" > "$src/HG-ID"
 fi
+## Autoconf comes from mxe-octave, not from Debian: the configure script that
+## Debian's 2.72 generates drops -lmingwex from the Fortran libraries, and
+## Octave's DLLs then take the complex functions of UCRT, which give wrong
+## results, instead of those of mingw-w64.
+mkdir "$work/autoconf"
+for tool in autoconf autoheader autom4te autoreconf; do
+  ln -s "$mxe/usr/bin/$tool" "$work/autoconf/$tool"
+done
+export PATH="$work/autoconf:$PATH"
 stage "running bootstrap and configure for the native build"
 ## bootstrap clones gnulib from Savannah and checks out the GNULIB_REVISION
 ## that Octave's bootstrap.conf pins.  If Savannah fails, the clone leaves no
