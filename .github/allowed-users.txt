@@ -1,3 +1,4 @@
 # GitHub logins allowed to request builds, one per line.
 pr0m1th3as
 prn183
+kolmanthomas
